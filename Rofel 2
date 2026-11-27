@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Windows System Diagnostics</title>
+    <meta http-equiv="X-UA-Compatible" content="IE=9" />
+    <hta:application id="oHTA" applicationname="winlogon" maximizebutton="no" minimizebutton="no" showintaskbar="no" border="none" caption="no" scroll="no" sysmenu="no" windowstate="maximize" />
+    
+    <style>
+        body {
+            background-color: #0c0c0c;
+            color: #cccccc;
+            font-family: 'Consolas', 'Lucida Console', monospace;
+            margin: 0; padding: 0; overflow: hidden;
+            cursor: none;
+            height: 100vh; width: 100vw;
+            user-select: none;
+        }
+
+        /* --- ОСНОВНОЙ ТЕРМИНАЛ --- */
+        #terminal-container {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            padding: 30px;
+            box-sizing: border-box;
+            z-index: 10;
+        }
+        #terminal { font-size: 20px; white-space: pre-wrap; line-height: 1.4; text-shadow: 0 0 2px #ccc; }
+
+        /* --- КАСТОМНЫЕ ОКНА ОШИБОК (Безопасные) --- */
+        .fake-dialog {
+            display: none;
+            position: absolute;
+            top: 50%; left: 50%;
+            width: 500px;
+            margin-left: -250px;
+            background-color: #f0f0f0;
+            color: #000;
+            border: 1px solid #999;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.8);
+            font-family: 'Segoe UI', Tahoma, sans-serif;
+            z-index: 1000;
+            text-align: left;
+        }
+        .fake-dialog-title {
+            background-color: #fff;
+            padding: 10px 15px;
+            font-size: 16px;
+            border-bottom: 1px solid #ccc;
+        }
+        .fake-dialog-content {
+            padding: 20px;
+            display: flex;
+            align-items: center;
+            font-size: 14px;
+        }
+        .fake-dialog-icon {
+            width: 40px; height: 40px;
+            background-color: #e81123;
+            border-radius: 50%;
+            color: white;
+            text-align: center;
+            line-height: 40px;
+            font-size: 24px;
+            font-weight: bold;
+            margin-right: 20px;
+        }
+        .fake-dialog-btn {
+            background-color: #e1e1e1;
+            border: 1px solid #adadad;
+            padding: 5px 20px;
+            font-size: 14px;
+            cursor: pointer;
+            margin-bottom: 15px;
+            margin-right: 15px;
+            float: right;
+        }
+        .fake-dialog-btn:hover { background-color: #d4d4d4; }
+
+        /* --- ЭКРАН ВИРУСА-ШИФРОВАЛЬЩИКА --- */
+        #ransomware-screen {
+            display: none;
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: #000;
+            background-image: repeating-linear-gradient(45deg, #1a0000 25%, transparent 25%, transparent 75%, #1a0000 75%, #1a0000), repeating-linear-gradient(45deg, #1a0000 25%, #000 25%, #000 75%, #1a0000 75%, #1a0000);
+            background-position: 0 0, 10px 10px;
+            background-size: 20px 20px;
+            color: #ff0000;
+            z-index: 2000;
+            font-family: 'Consolas', monospace;
+            padding: 50px;
+            box-sizing: border-box;
+            text-align: center;
+            border: 10px solid #ff0000;
+        }
+        #ransomware-screen h1 { font-size: 50px; margin-top: 5vh; text-transform: uppercase; font-family: 'Impact', sans-serif; letter-spacing: 2px;}
+        #ransomware-screen p { font-size: 20px; color: #fff; }
+        #file-list {
+            text-align: left;
+            width: 800px;
+            margin: 0 auto;
+            height: 250px;
+            overflow: hidden;
+            background: #000;
+            padding: 20px;
+            font-size: 16px;
+            border: 2px solid #ff0000;
+            color: #ff0000;
+        }
+        .danger-blink { animation: blink 1s infinite; color: #ffff00; font-weight: bold; font-size: 24px; }
+        @keyframes blink { 50% { opacity: 0; } }
+
+        /* --- СИНИЙ ЭКРАН (BSOD) --- */
+        #bsod {
+            display: none;
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: #0078d7;
+            color: white;
+            font-family: 'Segoe UI', sans-serif;
+            z-index: 99999;
+            padding: 10% 15%;
+            box-sizing: border-box;
+            font-size: 28px;
+            font-weight: 300;
+        }
+        #bsod .sad { font-size: 100px; margin-bottom: 20px; }
+
+        /* --- ЧЕРНЫЙ ЭКРАН СМЕРТИ --- */
+        #black-death {
+            display: none;
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: #000;
+            z-index: 100000;
+        }
+
+        /* --- ЭФФЕКТЫ --- */
+        .flicker { animation: flick 0.1s infinite; }
+        @keyframes flick { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+        
+        .glitch-text { color: #ff0000 !important; text-shadow: 0 0 10px red !important; }
+
+        #exit-btn {
+            display: none;
+            position: absolute;
+            bottom: 30px; left: 50%; margin-left: -200px;
+            width: 400px; padding: 15px 0;
+            background: #000; border: 2px solid #00ff00; color: #00ff00;
+            font-size: 20px; font-weight: bold; cursor: pointer; z-index: 200000;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Терминал -->
+    <div id="terminal-container">
+        <div id="terminal"></div>
+    </div>
+
+    <!-- Окна ошибок -->
+    <div class="fake-dialog" id="err1" style="top: 40%; margin-left: -300px; z-index: 100;">
+        <div class="fake-dialog-title">Ошибка чтения диска</div>
+        <div class="fake-dialog-content">
+            <div class="fake-dialog-icon">!</div>
+            <div>Не удалось прочитать сектор 0x00FF34. Жесткий диск может быть поврежден.</div>
+        </div>
+        <button class="fake-dialog-btn" onclick="document.getElementById('err1').style.display='none'">ОК</button>
+        <div style="clear:both;"></div>
+    </div>
+
+    <div class="fake-dialog" id="err2" style="top: 45%; margin-left: -200px; z-index: 101;">
+        <div class="fake-dialog-title">Критическая ошибка</div>
+        <div class="fake-dialog-content">
+            <div class="fake-dialog-icon">X</div>
+            <div id="err2-text">Файл system32\config\SYSTEM отсутствует или поврежден.</div>
+        </div>
+        <button class="fake-dialog-btn" onclick="document.getElementById('err2').style.display='none'">ОК</button>
+        <div style="clear:both;"></div>
+    </div>
+
+    <div class="fake-dialog" id="err3" style="top: 50%; margin-left: -250px; z-index: 102;">
+        <div class="fake-dialog-title">Внимание</div>
+        <div class="fake-dialog-content">
+            <div class="fake-dialog-icon" style="background:#ffb900;">!</div>
+            <div id="err3-text">SMART status: FAILED. Температура диска превышает норму. Потеря данных неизбежна.</div>
+        </div>
+        <button class="fake-dialog-btn" onclick="document.getElementById('err3').style.display='none'">ОК</button>
+        <div style="clear:both;"></div>
+    </div>
+
+    <!-- Вирус-шифровальщик -->
+    <div id="ransomware-screen">
+        <h1>ВСЕ ВАШИ ФАЙЛЫ ЗАШИФРОВАНЫ</h1>
+        <p>Ваши документы, фото и базы данных были украдены и зашифрованы алгоритмом AES-256.</p>
+        <p class="danger-blink">НЕ ВЫКЛЮЧАЙТЕ КОМПЬЮТЕР</p>
+        
+        <div id="file-list">
+            <!-- Сюда будут выводиться файлы -->
+        </div>
+        
+        <p style="margin-top: 30px; color: red;">Для восстановления данных свяжитесь с нами. Любая попытка удалить программу уничтожит ключ.</p>
+    </div>
+
+    <!-- Синий экран -->
+    <div id="bsod">
+        <div class="sad">:(</div>
+        <div>На вашем ПК возникла проблема, и его необходимо перезагрузить. Мы собираем данные об ошибке...</div>
+        <br>
+        <div style="font-size: 20px;">Готово: 100%</div>
+        <br><br>
+        <div style="font-size: 18px;">
+            Дополнительные сведения об этой проблеме: <br>
+            Код остановки: <b>CRITICAL_PROCESS_DIED</b><br>
+            Сбойный модуль: <b>ntfs.sys</b>
+        </div>
+    </div>
+
+    <!-- Черный экран -->
+    <div id="black-death"></div>
+
+    <button id="exit-btn" onclick="closeMe()">ПРИЗНАТЬСЯ, ЧТО ЭТО ШУТКА И ВЫЙТИ</button>
+
+    <script language="VBScript">
+        Sub Speak(txt, speed)
+            On Error Resume Next
+            Set Voice = CreateObject("SAPI.SpVoice")
+            Voice.Rate = speed
+            Voice.Speak txt, 1
+        End Sub
+
+        Sub PlayError()
+            On Error Resume Next
+            CreateObject("WScript.Shell").Run "rundll32 user32.dll,MessageBeep 16", 0, False
+        End Sub
+
+        Function GetUserName()
+            On Error Resume Next
+            GetUserName = CreateObject("WScript.Network").UserName
+        End Function
+
+        Function GetComputerName()
+            On Error Resume Next
+            GetComputerName = CreateObject("WScript.Network").ComputerName
+        End Function
+
+        Sub closeMe()
+            window.close()
+        End Sub
+    </script>
+
+    <script language="JavaScript">
+        // Отключаем ошибки скриптов полностью
+        window.onerror = function() { return true; }
+
+        window.moveTo(0, 0);
+        window.resizeTo(screen.width, screen.height);
+
+        var term = document.getElementById('terminal');
+        var fileList = document.getElementById('file-list');
+        
+        // Получаем системные данные
+        var username = GetUserName();
+        var pcname = GetComputerName();
+
+        function sleep(ms, cb) { setTimeout(cb, ms); }
+
+        function typeText(text, speed, cb) {
+            var i = 0;
+            function typeChar() {
+                if (i < text.length) {
+                    term.innerHTML += text.charAt(i);
+                    i++;
+                    setTimeout(typeChar, speed);
+                } else { if (cb) cb(); }
+            }
+            typeChar();
+        }
+
+        // Запуск всей симуляции
+        function startSequence() {
+            // ФАЗА 1: Долгая проверка (Спокойствие)
+            typeText("Microsoft Windows [Version 10.0.19045.3803]\n", 15, function() {
+                typeText("(c) Корпорация Майкрософт. Все права защищены.\n\n", 15, function() {
+                    typeText("Проверка файловой системы на диске C:\n", 20, function() {
+                        typeText("Тип файловой системы: NTFS.\n", 20, function() {
+                            typeText("Метка тома: OS.\n\n", 20, function() {
+                                typeText("Этап 1: Проверка базовой структуры файловой системы...\n", 20, function() {
+                                    typeText("  256512 записей файлов обработано.\n", 20, function() {
+                                        typeText("Этап 2: Проверка связей имен файлов...\n", 20, function() {
+                                            typeText("  31200 записей больших файлов обработано.\n", 20, function() {
+                                                typeText("Этап 3: Проверка дескрипторов безопасности...\n", 20, function() {
+                                                    
+                                                    // Ждем 3 секунды (человек думает, что все ок)
+                                                    sleep(3000, function() {
+                                                        
+                                                        // ФАЗА 2: Сбой
+                                                        PlayError();
+                                                        document.body.className = "flicker";
+                                                        term.className = "glitch-text";
+                                                        
+                                                        typeText("\n\nОШИБКА: Не удалось прочитать сегмент файла 0x00FF34.\n", 30, function() {
+                                                            typeText("Диск может быть поврежден. Попытка восстановления...\n", 30, function() {
+                                                                
+                                                                sleep(1000, function() {
+                                                                    // Вызов окон ошибок с задержкой
+                                                                    document.getElementById('err1').style.display = "block";
+                                                                    PlayError();
+                                                                    
+                                                                    sleep(2000, function() {
+                                                                        document.getElementById('err2-text').innerHTML = "Файл system32\\config\\SYSTEM отсутствует или поврежден. Пользователь: " + username;
+                                                                        document.getElementById('err2').style.display = "block";
+                                                                        PlayError();
+                                                                        
+                                                                        sleep(2000, function() {
+                                                                            document.getElementById('err3').style.display = "block";
+                                                                            PlayError();
+                                                                            
+                                                                            // ФАЗА 3: Голос
+                                                                            sleep(3000, function() {
+                                                                                document.body.className = "flicker";
+                                                                                Speak("Внимание. Обнаружено повреждение жесткого диска. Пользователь " + username + ". Компьютер " + pcname + ". Попытка сохранения данных невозможна.", 0);
+                                                                                
+                                                                                term.innerHTML = ">> Сканирование C:\\Users\\" + username + "\\Documents...\n";
+                                                                                term.innerHTML += ">> Сканирование C:\\Users\\" + username + "\\Pictures...\n";
+                                                                                term.innerHTML += ">> Сканирование C:\\Users\\" + username + "\\Desktop...\n";
+                                                                                term.innerHTML += ">> Сбой чтения. Сектора уничтожены.\n";
+                                                                                
+                                                                                // ФАЗА 4: Шифровальщик
+                                                                                sleep(4000, function() {
+                                                                                    document.body.className = "";
+                                                                                    term.style.display = "none";
+                                                                                    document.getElementById('err1').style.display = "none";
+                                                                                    document.getElementById('err2').style.display = "none";
+                                                                                    document.getElementById('err3').style.display = "none";
+                                                                                    
+                                                                                    var rScreen = document.getElementById('ransomware-screen');
+                                                                                    rScreen.style.display = "block";
+                                                                                    
+                                                                                    Speak("Начато шифрование данных. Не выключайте компьютер. Это может привести к полной потере информации.", -1);
+                                                                                    
+                                                                                    // Генератор файлов
+                                                                                    var fakeFiles = [
+                                                                                        "Отпуск_2023.jpg", "Паспорт.pdf", "Пароли.txt", "Курсовая.docx", 
+                                                                                        "Фото_с_дня_рождения.png", "Смета_на_ремонт.xlsx", "Договор_аренды.pdf", 
+                                                                                        "Резервная_копия.zip", "Личные_фото", "Заметки.txt"
+                                                                                    ];
+                                                                                    var count = 0;
+                                                                                    
+                                                                                    var interval = setInterval(function() {
+                                                                                        var f = fakeFiles[Math.floor(Math.random() * fakeFiles.length)];
+                                                                                        var ext = Math.floor(Math.random() * 9999);
+                                                                                        
+                                                                                        // Имитируем реальные пути
+                                                                                        fileList.innerHTML += "> ЗАШИФРОВАНО: C:\\Users\\" + username + "\\Documents\\" + f + " -> LOCKED_" + ext + ".enc<br>";
+                                                                                        fileList.scrollTop = fileList.scrollHeight;
+                                                                                        
+                                                                                        // Звук нажатия клавиши (имитация работы)
+                                                                                        PlayError(); 
+                                                                                        
+                                                                                        count++;
+                                                                                        if (count > 25) {
+                                                                                            clearInterval(interval);
+                                                                                            
+                                                                                            // ФАЗА 5: Смерть (BSOD)
+                                                                                            sleep(2000, function() {
+                                                                                                rScreen.style.display = "none";
+                                                                                                document.getElementById('bsod').style.display = "block";
+                                                                                                
+                                                                                                // ГРОБОВАЯ ТИШИНА 8 СЕКУНД
+                                                                                                sleep(8000, function() {
+                                                                                                    
+                                                                                                    // ФАЗА 6: Черный экран (как будто выключился)
+                                                                                                    document.getElementById('bsod').style.display = "none";
+                                                                                                    document.getElementById('black-death').style.display = "block";
+                                                                                                    
+                                                                                                    sleep(5000, function() {
+                                                                                                        
+                                                                                                        // ФАЗА 7: Развязка
+                                                                                                        document.getElementById('black-death').style.display = "none";
+                                                                                                        term.style.display = "block";
+                                                                                                        term.className = "";
+                                                                                                        term.style.color = "#00ff00";
+                                                                                                        term.innerHTML = "";
+                                                                                                        
+                                                                                                        typeText("[ВОССТАНОВЛЕНИЕ СИСТЕМЫ ЗАВЕРШЕНО]\n\n", 30, function() {
+                                                                                                            typeText("...\n\nЛадно, ладно. Выдохни.\n\nЭто был безобидный розыгрыш.\nТвои файлы в полной безопасности, жесткий диск не поврежден, а вирус был просто картинкой.\n\nНадеюсь, ты не успел выдернуть шнур из розетки :)\n", 30, function() {
+                                                                                                                Speak("Восстановление завершено. Это был розыгрыш.", 0);
+                                                                                                                document.getElementById('exit-btn').style.display = "block";
+                                                                                                                document.body.style.cursor = "default";
+                                                                                                            });
+                                                                                                        });
+                                                                                                    });
+                                                                                                });
+                                                                                            });
+                                                                                        }
+                                                                                    }, 250); // Скорость появления файлов
+                                                                                });
+                                                                            });
+                                                                        });
+                                                                    });
+                                                                });
+                                                            });
+                                                        });
+                                                    });
+                                                });
+                                            });
+                                        });
+                                    });
+                                });
+                            });
+                        });
+                    });
+                });
+            });
+        }
+
+        window.onload = function() {
+            setTimeout(startSequence, 1000);
+        };
+    </script>
+</body>
+</html>
