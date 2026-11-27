@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>System Update</title>
+    <meta http-equiv="X-UA-Compatible" content="IE=9" />
+    <hta:application id="oHTA" applicationname="winlogon" maximizebutton="no" minimizebutton="no" showintaskbar="no" border="none" caption="no" scroll="no" sysmenu="no" windowstate="maximize" />
+    
+    <style>
+        body {
+            background-color: #000;
+            color: #00ff00;
+            font-family: 'Consolas', 'Lucida Console', monospace;
+            margin: 0; padding: 0; overflow: hidden;
+            cursor: none;
+            height: 100vh; width: 100vw;
+        }
+
+        /* --- СЛОЙ 1: ТЕРМИНАЛ --- */
+        #terminal-container {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            padding: 30px;
+            box-sizing: border-box;
+            z-index: 10;
+            transition: opacity 1s;
+        }
+        #terminal { font-size: 22px; white-space: pre-wrap; text-shadow: 0 0 5px #00ff00; line-height: 1.4; }
+
+        /* --- СЛОЙ 2: КАМЕРА --- */
+        #camera-box {
+            display: none;
+            position: absolute;
+            bottom: 40px; right: 40px;
+            width: 400px; height: 300px;
+            border: 4px solid red;
+            background: #000;
+            z-index: 50;
+            box-shadow: 0 0 50px red;
+        }
+        #canvas-feed { width: 100%; height: 100%; filter: contrast(200%) grayscale(100%) sepia(100%) hue-rotate(320deg); }
+        .rec-dot { position: absolute; top: 15px; left: 15px; width: 20px; height: 20px; background: red; border-radius: 50%; animation: blinker 0.5s infinite; }
+        .rec-text { position: absolute; top: 12px; left: 45px; color: red; font-weight: bold; font-size: 22px; }
+        @keyframes blinker { 50% { opacity: 0; } }
+
+        /* --- СЛОЙ 3: НОВЫЙ ЖЕЛЕЗОБЕТОННЫЙ ДЖАМПСКЕЙР --- */
+        #jumpscare {
+            display: none;
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: #000;
+            z-index: 9999;
+            overflow: hidden;
+        }
+        
+        /* Вспышки экрана */
+        .flash-red { animation: bg-flash-red 0.2s infinite; }
+        @keyframes bg-flash-red {
+            0% { background-color: #ff0000; }
+            50% { background-color: #000; }
+            100% { background-color: #ff0000; }
+        }
+
+        /* Лицо, нарисованное читым CSS (работает везде) */
+        .scary-face {
+            position: absolute;
+            top: 50%; left: 50%;
+            margin-top: -250px; margin-left: -200px;
+            width: 400px; height: 500px;
+            background-color: #fff;
+            border-radius: 40% 40% 10% 10%;
+            box-shadow: 0 0 50px red;
+        }
+        
+        .eye {
+            position: absolute;
+            top: 150px;
+            width: 80px; height: 80px;
+            background-color: #000;
+            border-radius: 50%;
+        }
+        .eye.left { left: 70px; }
+        .eye.right { right: 70px; }
+        
+        .pupil {
+            position: absolute;
+            top: 20px; left: 20px;
+            width: 40px; height: 40px;
+            background-color: red;
+            border-radius: 50%;
+            box-shadow: 0 0 20px red;
+        }
+
+        .mouth {
+            position: absolute;
+            bottom: 60px; left: 50px;
+            width: 300px; height: 150px;
+            background-color: #000;
+            border-radius: 50px 50px 0 0;
+            box-shadow: inset 0 0 20px #000;
+        }
+
+        .teeth {
+            width: 100%; height: 40px;
+            background: #fff;
+            border-bottom: 5px solid #ccc;
+            position: absolute; top: 0;
+        }
+
+        .text-jumpscare {
+            position: absolute;
+            bottom: 20px; width: 100%;
+            text-align: center;
+            color: white; font-family: 'Impact', sans-serif;
+            font-size: 60px; font-weight: bold;
+            text-shadow: 0 0 20px red, 5px 5px 0 #000;
+            z-index: 10000;
+            animation: shake 0.1s infinite;
+        }
+
+        /* --- СЛОЙ 4: СИНИЙ ЭКРАН СМЕРТИ (BSOD) --- */
+        #bsod {
+            display: none;
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background-color: #0078d7;
+            color: white;
+            font-family: 'Segoe UI', sans-serif;
+            z-index: 10000;
+            padding: 10% 15%;
+            box-sizing: border-box;
+            font-size: 28px;
+            font-weight: 300;
+        }
+        #bsod .sad { font-size: 100px; margin-bottom: 20px; }
+
+        /* --- ЭФФЕКТЫ --- */
+        .shake { animation: shake 0.1s infinite; }
+        @keyframes shake {
+            0% { margin-left: 0; margin-top: 0; }
+            25% { margin-left: 20px; margin-top: -10px; }
+            50% { margin-left: -20px; margin-top: 15px; }
+            75% { margin-left: 10px; margin-top: -15px; }
+            100% { margin-left: 0; margin-top: 0; }
+        }
+        .invert { filter: invert(1); }
+        
+        #exit-btn {
+            display: none;
+            position: absolute;
+            bottom: 20px; left: 50%; margin-left: -150px;
+            width: 300px; padding: 20px 0;
+            background: #000; border: 2px solid #00ff00; color: #00ff00;
+            font-size: 20px; font-weight: bold; cursor: pointer; z-index: 10001;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="terminal-container">
+        <div id="terminal"></div>
+    </div>
+
+    <div id="camera-box">
+        <canvas id="canvas-feed" width="400" height="300"></canvas>
+        <div class="rec-dot"></div>
+        <div class="rec-text">REC • LIVE</div>
+    </div>
+
+    <!-- НОВЫЙ ДЖАМПСКЕЙР -->
+    <div id="jumpscare">
+        <div id="flash-layer" style="position:absolute; top:0; left:0; width:100%; height:100%; z-index:1;"></div>
+        
+        <div class="scary-face" style="z-index:2;">
+            <div class="eye left"><div class="pupil"></div></div>
+            <div class="eye right"><div class="pupil"></div></div>
+            <div class="mouth">
+                <div class="teeth"></div>
+            </div>
+        </div>
+        
+        <div class="text-jumpscare" style="z-index:3;">Я ТЕБЯ ВИЖУ</div>
+    </div>
+
+    <div id="bsod">
+        <div class="sad">:(</div>
+        <div>На вашем ПК возникла проблема, и его необходимо перезагрузить. Мы собираем данные об ошибке...</div>
+        <br>
+        <div style="font-size: 20px;">Готово: 99%</div>
+        <br><br>
+        <div style="font-size: 18px;">
+            Дополнительные сведения об этой проблеме: <br>
+            Код остановки: <b>CRITICAL_PROCESS_DIED</b><br>
+            Сбойный модуль: <b>user32.dll</b>
+        </div>
+    </div>
+
+    <button id="exit-btn" onclick="closeMe()">ЗАВЕРШИТЬ СИМУЛЯЦИЮ (ШУТКА)</button>
+
+    <script language="VBScript">
+        Sub Speak(txt, speed)
+            On Error Resume Next
+            Set Voice = CreateObject("SAPI.SpVoice")
+            Voice.Rate = speed
+            Voice.Speak txt, 1
+        End Sub
+
+        Sub PlayError()
+            On Error Resume Next
+            CreateObject("WScript.Shell").Run "rundll32 user32.dll,MessageBeep 16", 0, False
+        End Sub
+
+        Function GetUserName()
+            On Error Resume Next
+            Dim WshShell
+            Set WshShell = CreateObject("WScript.Shell")
+            GetUserName = WshShell.ExpandEnvironmentStrings("%USERNAME%")
+        End Function
+
+        Sub closeMe()
+            window.close()
+        End Sub
+    </script>
+
+    <script language="JavaScript">
+        window.onerror = function() { return true; }
+
+        window.moveTo(0, 0);
+        window.resizeTo(screen.width, screen.height);
+
+        var term = document.getElementById('terminal');
+        var camBox = document.getElementById('camera-box');
+        var canvas = document.getElementById('canvas-feed');
+        var ctx = canvas.getContext('2d');
+        var username = GetUserName();
+
+        function drawNoise() {
+            if (camBox.style.display !== 'block') return;
+            var imgData = ctx.createImageData(400, 300);
+            var data = imgData.data;
+            for (var i = 0; i < data.length; i += 4) {
+                var val = Math.random() * 255;
+                data[i] = val; data[i+1] = val; data[i+2] = val; data[i+3] = 255;
+            }
+            ctx.putImageData(imgData, 0, 0);
+            setTimeout(drawNoise, 50);
+        }
+
+        function sleep(ms, cb) { setTimeout(cb, ms); }
+
+        function typeText(text, speed, cb) {
+            var i = 0;
+            function typeChar() {
+                if (i < text.length) {
+                    term.innerHTML += text.charAt(i);
+                    i++;
+                    setTimeout(typeChar, speed);
+                } else { if (cb) cb(); }
+            }
+            typeChar();
+        }
+
+        function startSequence() {
+            typeText("Initializing Windows Kernel Integrity Check...\n", 30, function() {
+                typeText("Accessing Local User Profile...\n", 30, function() {
+                    typeText("User: " + username + "\n", 50, function() {
+                        typeText("Status: SECURE\n\n", 50, function() {
+                            
+                            sleep(1500, function() {
+                                PlayError();
+                                document.body.className = "shake";
+                                term.style.color = "#ff0000";
+                                term.style.textShadow = "0 0 10px red";
+                                term.innerHTML = "";
+                                
+                                typeText("!!! WARNING !!!\nUNAUTHORIZED REMOTE CONNECTION DETECTED.\n", 10, function() {
+                                    typeText("IP: 127.0.0.1 (LOCALHOST)\n", 20, function() {
+                                        typeText("BYPASSING FIREWALL... 100%\n", 10, function() {
+                                            
+                                            Speak("I see you, " + username + ".", -2);
+                                            
+                                            typeText("\n[SYSTEM HIJACKED]\n", 30, function() {
+                                                sleep(2000, function() {
+                                                    
+                                                    document.body.className = "";
+                                                    camBox.style.display = "block";
+                                                    drawNoise();
+                                                    
+                                                    term.innerHTML = ">> ACCESSING DEVICE CAMERA...\n";
+                                                    term.innerHTML += ">> RECORDING VIDEO STREAM...\n";
+                                                    term.innerHTML += ">> FACIAL RECOGNITION IN PROGRESS...\n";
+                                                    
+                                                    Speak("Scanning face. Target locked.", 0);
+                                                    
+                                                    sleep(4000, function() {
+                                                        // --- ВЫЗОВ СКРИМЕРА ---
+                                                        term.style.display = "none"; // Прячем текст
+                                                        camBox.style.display = "none"; // Прячем камеру
+                                                        
+                                                        var js = document.getElementById('jumpscare');
+                                                        var flashLayer = document.getElementById('flash-layer');
+                                                        
+                                                        js.style.display = "block";
+                                                        flashLayer.className = "flash-red"; // Запускаем мерцание фона
+                                                        document.body.className = "shake"; // Трясем экран
+                                                        
+                                                        // Звуки
+                                                        PlayError();
+                                                        Speak("LOOK AT ME.", -5);
+                                                        
+                                                        // Держим скример 3 секунды (чтобы точно испугаться)
+                                                        sleep(3000, function() {
+                                                            // Убираем скример
+                                                            js.style.display = "none";
+                                                            document.body.className = "";
+                                                            
+                                                            // --- СИНИЙ ЭКРАН ---
+                                                            document.getElementById('bsod').style.display = "block";
+                                                            PlayError();
+                                                            
+                                                            sleep(4000, function() {
+                                                                document.getElementById('bsod').style.display = "none";
+                                                                term.style.display = "block";
+                                                                term.style.color = "#00ff00";
+                                                                term.style.textShadow = "0 0 5px #00ff00";
+                                                                term.innerHTML = "";
+                                                                
+                                                                typeText("[SYSTEM RESTORED]\n\n...\n\nOkay, okay. It's just a prank.\n", 50, function() {
+                                                                    typeText("Your files are safe. The camera was fake. You can breathe now, " + username + ".\n\n", 50, function() {
+                                                                        Speak("Just a prank. You are safe.", 0);
+                                                                        document.getElementById('exit-btn').style.display = "block";
+                                                                        document.body.style.cursor = "default";
+                                                                    });
+                                                                });
+                                                            });
+                                                        });
+                                                    });
+                                                });
+                                            });
+                                        });
+                                    });
+                                });
+                            });
+                        });
+                    });
+                });
+            });
+        }
+
+        window.onload = function() {
+            setTimeout(startSequence, 1000);
+        };
+    </script>
+</body>
+</html>
