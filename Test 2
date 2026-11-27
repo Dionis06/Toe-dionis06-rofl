@@ -1,0 +1,1361 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <title>Windows System Diagnostics</title>
+  <hta:application
+    id="WinDiagSimApp"
+    applicationname="Windows System Diagnostics"
+    border="none"
+    borderstyle="normal"
+    caption="no"
+    contextmenu="no"
+    innerborder="no"
+    maximizebutton="no"
+    minimizebutton="yes"
+    scroll="no"
+    selection="no"
+    showintaskbar="yes"
+    singleinstance="yes"
+    sysmenu="yes"
+    windowstate="maximize"
+  />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0c1118;
+      color: #eef3f8;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.45;
+    }
+
+    body.alert-elevated {
+      background-color: #161017;
+    }
+
+    body.alert-critical {
+      background-color: #1a0b0f;
+    }
+
+    body.bsod-active {
+      background-color: #0078d7;
+      color: #ffffff;
+    }
+
+    /* Верхняя системная панель */
+    .topbar {
+      position: relative;
+      z-index: 30;
+      height: 50px;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background-color: #090d13;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    body.alert-elevated .topbar {
+      background-color: #140d15;
+      border-bottom-color: rgba(245, 158, 11, 0.25);
+    }
+
+    body.alert-critical .topbar {
+      background-color: #17090d;
+      border-bottom-color: rgba(239, 68, 68, 0.35);
+    }
+
+    body.bsod-active .topbar {
+      display: none;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .win-badge {
+      width: 20px;
+      height: 20px;
+      display: inline-block;
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .win-badge span {
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      background-color: #38bdf8;
+    }
+
+    .win-badge span:nth-child(1) { top: 1px; left: 1px; }
+    .win-badge span:nth-child(2) { top: 1px; right: 1px; }
+    .win-badge span:nth-child(3) { bottom: 1px; left: 1px; }
+    .win-badge span:nth-child(4) { bottom: 1px; right: 1px; }
+
+    body.alert-elevated .win-badge span {
+      background-color: #f59e0b;
+    }
+
+    body.alert-critical .win-badge span {
+      background-color: #ef4444;
+    }
+
+    .app-title {
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      font-size: 14px;
+      white-space: nowrap;
+    }
+
+    .phase-pill {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12px;
+      padding: 3px 10px;
+      border-radius: 12px;
+      background-color: rgba(0, 120, 212, 0.22);
+      color: #7dd3fc;
+      border: 1px solid rgba(125, 211, 252, 0.28);
+      white-space: nowrap;
+    }
+
+    body.alert-elevated .phase-pill {
+      background-color: rgba(245, 158, 11, 0.18);
+      color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+
+    body.alert-critical .phase-pill {
+      background-color: rgba(239, 68, 68, 0.22);
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .ctrl-btn {
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background-color: rgba(255, 255, 255, 0.08);
+      color: #eef3f8;
+      cursor: pointer;
+    }
+
+    .ctrl-btn:hover {
+      background-color: rgba(255, 255, 255, 0.16);
+    }
+
+    .ctrl-btn.exit-btn {
+      border-color: rgba(239, 68, 68, 0.45);
+      background-color: rgba(239, 68, 68, 0.18);
+      color: #fecaca;
+    }
+
+    .ctrl-btn.exit-btn:hover {
+      background-color: rgba(239, 68, 68, 0.3);
+    }
+
+    /* Контейнер сцен */
+    .stage-container {
+      position: relative;
+      width: 100%;
+      height: calc(100% - 50px);
+      overflow: hidden;
+    }
+
+    body.bsod-active .stage-container {
+      height: 100%;
+    }
+
+    .scene {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 28px 36px;
+      display: none;
+      flex-direction: column;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+    }
+
+    .scene.active {
+      display: flex;
+    }
+
+    @keyframes microJitter {
+      0%, 100% { transform: translate(0, 0); }
+      25% { transform: translate(-2px, 1px); }
+      50% { transform: translate(2px, -1px); }
+      75% { transform: translate(-1px, -1.5px); }
+    }
+
+    .jitter-active {
+      animation: microJitter 0.25s infinite;
+    }
+
+    /* Сцены 1-5: Диагностика */
+    .diag-shell {
+      width: 100%;
+      max-width: 1220px;
+      margin: 0 auto;
+      background-color: #131b26;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 12px;
+      padding: 28px;
+    }
+
+    body.alert-elevated .diag-shell {
+      background-color: #20151d;
+      border-color: rgba(245, 158, 11, 0.25);
+    }
+
+    body.alert-critical .diag-shell {
+      background-color: #250f14;
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+
+    .diag-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .diag-heading {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+    }
+
+    .diag-sub {
+      color: #9fb0c3;
+      font-size: 14px;
+    }
+
+    .progress-block {
+      margin-top: 18px;
+    }
+
+    .progress-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 8px;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 13px;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 12px;
+      background-color: rgba(255, 255, 255, 0.09);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background-color: #0078d4;
+      transition: width 0.35s ease, background-color 0.4s ease;
+    }
+
+    body.alert-elevated .progress-fill {
+      background-color: #d97706;
+    }
+
+    body.alert-critical .progress-fill {
+      background-color: #dc2626;
+    }
+
+    .diag-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.15fr;
+      gap: 22px;
+      margin-top: 20px;
+    }
+
+    @media (max-width: 860px) {
+      .diag-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .checks-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .check-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background-color: #182230;
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      font-size: 14px;
+    }
+
+    .check-status {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      background-color: rgba(255, 255, 255, 0.08);
+      color: #9fb0c3;
+    }
+
+    .check-item.running {
+      border-color: rgba(56, 189, 248, 0.45);
+      background-color: rgba(0, 120, 212, 0.16);
+    }
+
+    .check-item.running .check-status {
+      color: #7dd3fc;
+    }
+
+    .check-item.done {
+      border-color: rgba(34, 197, 94, 0.28);
+    }
+
+    .check-item.done .check-status {
+      color: #86efac;
+      background-color: rgba(34, 197, 94, 0.16);
+    }
+
+    .check-item.warn {
+      border-color: rgba(245, 158, 11, 0.45);
+      background-color: rgba(245, 158, 11, 0.14);
+    }
+
+    .check-item.warn .check-status {
+      color: #fde68a;
+      background-color: rgba(245, 158, 11, 0.22);
+    }
+
+    .check-item.fail {
+      border-color: rgba(239, 68, 68, 0.55);
+      background-color: rgba(239, 68, 68, 0.16);
+    }
+
+    .check-item.fail .check-status {
+      color: #fca5a5;
+      background-color: rgba(239, 68, 68, 0.25);
+    }
+
+    .terminal-box {
+      background-color: #080c12;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      padding: 12px 14px;
+      height: 310px;
+      overflow-y: auto;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .log-row {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+    }
+
+    .log-ts {
+      color: #6c7d92;
+      flex-shrink: 0;
+    }
+
+    .log-msg.info { color: #cbd5e1; }
+    .log-msg.warn { color: #fbbf24; }
+    .log-msg.crit { color: #f87171; font-weight: 700; }
+
+    .alert-banner-strip {
+      margin-top: 16px;
+      min-height: 44px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background-color: rgba(255, 255, 255, 0.05);
+      border: 1px solid transparent;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 14px;
+    }
+
+    .alert-banner-strip.elevated {
+      border-color: rgba(245, 158, 11, 0.45);
+      background-color: rgba(245, 158, 11, 0.15);
+      color: #fde68a;
+    }
+
+    .alert-banner-strip.critical {
+      border-color: rgba(239, 68, 68, 0.6);
+      background-color: rgba(239, 68, 68, 0.22);
+      color: #fecaca;
+    }
+
+    /* Сцена 6: Визуализация активности и потери контроля */
+    .chaos-shell {
+      width: 100%;
+      max-width: 1320px;
+      height: 100%;
+      max-height: 820px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-rows: auto 1fr;
+      gap: 16px;
+    }
+
+    .chaos-top {
+      background-color: #250f14;
+      border: 1px solid rgba(239, 68, 68, 0.5);
+      border-radius: 12px;
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .threat-meter-wrap {
+      min-width: 320px;
+      flex: 1;
+      max-width: 480px;
+    }
+
+    .threat-meter-label {
+      display: flex;
+      justify-content: space-between;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12px;
+      color: #fca5a5;
+      margin-bottom: 6px;
+    }
+
+    .threat-meter-bar {
+      height: 10px;
+      border-radius: 5px;
+      background-color: rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+    }
+
+    .threat-meter-fill {
+      height: 100%;
+      width: 35%;
+      background-color: #ef4444;
+      transition: width 0.45s ease;
+    }
+
+    .chaos-main {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 16px;
+      min-height: 0;
+    }
+
+    @media (max-width: 900px) {
+      .chaos-main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .chaos-card {
+      background-color: #250f14;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .chaos-card-title {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #fca5a5;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .threat-table-wrap {
+      overflow-y: auto;
+      flex: 1;
+    }
+
+    table.threat-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 13px;
+    }
+
+    table.threat-table th,
+    table.threat-table td {
+      padding: 8px 10px;
+      text-align: left;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    table.threat-table th {
+      color: #fca5a5;
+      background-color: #250f14;
+    }
+
+    .sev-badge {
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .sev-high {
+      background-color: rgba(245, 158, 11, 0.25);
+      color: #fcd34d;
+    }
+
+    .sev-crit {
+      background-color: rgba(239, 68, 68, 0.3);
+      color: #fca5a5;
+    }
+
+    .event-stream {
+      flex: 1;
+      overflow-y: auto;
+      background-color: #090507;
+      border: 1px solid rgba(239, 68, 68, 0.25);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .recovery-note {
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background-color: rgba(239, 68, 68, 0.18);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fecaca;
+      font-size: 13px;
+    }
+
+    /* Сцена 7: Поддельный BSOD */
+    .bsod-screen {
+      width: 100%;
+      height: 100%;
+      background-color: #0078d7;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 48px 80px;
+    }
+
+    .bsod-content {
+      width: 100%;
+      max-width: 900px;
+    }
+
+    .bsod-sad {
+      font-size: 112px;
+      line-height: 1;
+      font-weight: 300;
+      margin-bottom: 24px;
+    }
+
+    .bsod-lead {
+      font-size: 28px;
+      font-weight: 300;
+      line-height: 1.3;
+      margin-bottom: 22px;
+    }
+
+    .bsod-pct {
+      font-size: 24px;
+      font-weight: 400;
+      margin-bottom: 32px;
+    }
+
+    .bsod-footer {
+      display: flex;
+      align-items: flex-start;
+      gap: 18px;
+    }
+
+    .bsod-qr {
+      width: 84px;
+      height: 84px;
+      background-color: #ffffff;
+      color: #0078d7;
+      font-family: Consolas, "Courier New", monospace;
+      font-weight: 700;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 6px;
+      flex-shrink: 0;
+    }
+
+    .bsod-meta {
+      font-size: 14px;
+      line-height: 1.55;
+      color: #ffffff;
+    }
+
+    .bsod-stop {
+      margin-top: 8px;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 14px;
+    }
+
+    /* Сцена 8: Финальная развязка */
+    .reveal-shell {
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto;
+      text-align: center;
+      background-color: #111c2b;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 16px;
+      padding: 44px;
+    }
+
+    .reveal-badge {
+      display: inline-block;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12px;
+      text-transform: uppercase;
+      color: #86efac;
+      background-color: rgba(34, 197, 94, 0.16);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      padding: 5px 12px;
+      border-radius: 12px;
+      margin-bottom: 18px;
+    }
+
+    .reveal-title {
+      font-size: 44px;
+      font-weight: 800;
+      color: #ffffff;
+      margin-bottom: 10px;
+    }
+
+    .reveal-subtitle {
+      font-size: 24px;
+      font-weight: 600;
+      color: #7dd3fc;
+      margin-bottom: 18px;
+    }
+
+    .reveal-text {
+      color: #9fb0c3;
+      max-width: 560px;
+      margin: 0 auto 28px;
+      font-size: 15px;
+    }
+
+    .reveal-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    .primary-action {
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      font-size: 15px;
+      font-weight: 600;
+      padding: 11px 22px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+    }
+
+    .btn-close-final {
+      background-color: #0078d4;
+      color: #ffffff;
+    }
+
+    .btn-close-final:hover {
+      background-color: #1084e0;
+    }
+
+    .btn-replay {
+      background-color: rgba(255, 255, 255, 0.1);
+      color: #eef3f8;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .btn-replay:hover {
+      background-color: rgba(255, 255, 255, 0.18);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="win-badge">
+        <span></span><span></span><span></span><span></span>
+      </div>
+      <span class="app-title">SYSTEM DIAGNOSTICS</span>
+      <span class="phase-pill" id="phasePill">ЭТАП 1 / 8 • ИНИЦИАЛИЗАЦИЯ</span>
+    </div>
+    <div class="topbar-right">
+      <button type="button" class="ctrl-btn" id="soundToggleBtn" onclick="toggleSound()">Звук: ВКЛ</button>
+      <button type="button" class="ctrl-btn exit-btn" id="quickExitBtn" onclick="exitSimulation()">Выход (Esc)</button>
+    </div>
+  </header>
+
+  <main class="stage-container">
+    <!-- Сцены 1-5: Диагностика -->
+    <section class="scene active" id="sceneDiag">
+      <div class="diag-shell" id="diagShell">
+        <div class="diag-header">
+          <div>
+            <h1 class="diag-heading" id="diagHeading">SYSTEM DIAGNOSTICS</h1>
+            <p class="diag-sub" id="diagSub">Проверка целостности системных компонентов и модулей безопасности (симуляция)</p>
+          </div>
+          <div class="diag-sub" id="sessionClock" style="font-family: Consolas, 'Courier New', monospace;">00:00:00</div>
+        </div>
+
+        <div class="progress-block">
+          <div class="progress-meta">
+            <span id="currentTaskLabel">Подготовка диагностического модуля...</span>
+            <span id="progressPercent">0%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+        </div>
+
+        <div class="diag-grid">
+          <div>
+            <ul class="checks-list" id="checksList"></ul>
+          </div>
+          <div class="terminal-box" id="diagLog"></div>
+        </div>
+
+        <div class="alert-banner-strip" id="alertBanner">
+          <span id="alertBannerText">Статус: штатная фоновая проверка компонентов.</span>
+          <span id="threatCounter" style="font-family: Consolas, 'Courier New', monospace; font-weight: 700;">УГРОЗ: 0</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Сцена 6: Визуализация вирусной активности и потери контроля -->
+    <section class="scene" id="sceneChaos" style="padding: 20px 28px;">
+      <div class="chaos-shell" id="chaosShell">
+        <div class="chaos-top">
+          <div>
+            <div style="font-size: 20px; font-weight: 700; color: #fca5a5;">
+              КРИТИЧЕСКАЯ СИМУЛЯЦИЯ АКТИВНОСТИ • ПОТЕРЯ КОНТРОЛЯ ИНТЕРФЕЙСА
+            </div>
+            <div style="font-size: 13px; color: #fecaca;">
+              Вымышленные фоновые процессы имитируют нестабильность подсистем и сбой восстановления
+            </div>
+          </div>
+          <div class="threat-meter-wrap">
+            <div class="threat-meter-label">
+              <span>УРОВЕНЬ УГРОЗЫ СИСТЕМЫ</span>
+              <span id="threatLevelPct">35%</span>
+            </div>
+            <div class="threat-meter-bar">
+              <div class="threat-meter-fill" id="threatMeterFill"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="chaos-main">
+          <div class="chaos-card">
+            <div class="chaos-card-title">
+              <span>Обнаруженные фиктивные угрозы</span>
+              <span id="activeThreatsBadge">0 активных</span>
+            </div>
+            <div class="threat-table-wrap">
+              <table class="threat-table">
+                <thead>
+                  <tr>
+                    <th>Процесс</th>
+                    <th>Сигнатура</th>
+                    <th>Опасность</th>
+                    <th>Статус</th>
+                  </tr>
+                </thead>
+                <tbody id="threatTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="chaos-card">
+            <div class="chaos-card-title">
+              <span>Журнал системных событий</span>
+              <span style="font-family: Consolas, 'Courier New', monospace; font-size: 11px; color: #fca5a5;">LIVE SIM</span>
+            </div>
+            <div class="event-stream" id="chaosLog"></div>
+            <div class="recovery-note" id="recoveryStatus">
+              Попытка восстановления [1/3]: откат контрольной точки прерван из-за конфликта модулей.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Сцена 7: Поддельный BSOD -->
+    <section class="scene" id="sceneBsod" style="padding: 0;">
+      <div class="bsod-screen">
+        <div class="bsod-content">
+          <div class="bsod-sad">:(</div>
+          <div class="bsod-lead">
+            Ваш ПК столкнулся с проблемой и требует перезагрузки. Мы собираем некоторые сведения об ошибке, а затем будет выполнена перезагрузка.
+          </div>
+          <div class="bsod-pct" id="bsodPercent">0% завершено</div>
+          <div class="bsod-footer">
+            <div class="bsod-qr">SIM<br />STOP<br />CODE</div>
+            <div class="bsod-meta">
+              <div>Дополнительные сведения об этой ошибке и возможных способах её устранения можно найти в симуляции диагностики.</div>
+              <div class="bsod-stop">Stop code: CRITICAL_SIMULATION_FAULT_0x000000EF</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Сцена 8: Финальная развязка -->
+    <section class="scene" id="sceneReveal">
+      <div class="reveal-shell">
+        <div class="reveal-badge">Симуляция завершена • Безопасно</div>
+        <h2 class="reveal-title">JUST KIDDING!</h2>
+        <div class="reveal-subtitle">YOUR PC IS COMPLETELY FINE.</div>
+        <p class="reveal-text">
+          Это была всего лишь шутка и визуальная симуляция в формате HTA. Никакие файлы, службы, настройки безопасности или процессы вашей операционной системы не изменялись.
+        </p>
+        <div class="reveal-actions">
+          <button type="button" class="primary-action btn-close-final" onclick="exitSimulation()">Закрыть окно</button>
+          <button type="button" class="primary-action btn-replay" onclick="restartSimulation()">Запустить снова</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var audioCtx = null;
+      var masterGain = null;
+      var soundEnabled = true;
+      var timers = [];
+      var isRunning = false;
+
+      var CHECK_ITEMS = [
+        { id: "sysfiles", label: "Проверка системных файлов" },
+        { id: "memory", label: "Проверка оперативной памяти" },
+        { id: "processes", label: "Проверка системных процессов" },
+        { id: "integrity", label: "Проверка целостности Windows" },
+        { id: "services", label: "Проверка системных служб" },
+        { id: "bootloader", label: "Проверка безопасности загрузчика" }
+      ];
+
+      var FAKE_THREATS = [
+        { proc: "svchost_x99.exe", sig: "Sim.Heuristic.GhostHook", sev: "HIGH", status: "Активен" },
+        { proc: "winlog_shadow.dll", sig: "Sim.Trojan.PipeInject", sev: "CRIT", status: "Блокировка..." },
+        { proc: "spoolsv_sync.bin", sig: "Sim.Suspicious.LoopTask", sev: "HIGH", status: "Нестабилен" },
+        { proc: "lsass_helper64.exe", sig: "Sim.KernelGuard.Alert", sev: "CRIT", status: "Ошибка отката" },
+        { proc: "netbt_phantom.sys", sig: "Sim.Driver.FakeBridge", sev: "CRIT", status: "Сбой модуля" }
+      ];
+
+      var TIMELINE_EVENTS = [
+        { at: 0, type: "phase", pill: "ЭТАП 1 / 8 • ИНИЦИАЛИЗАЦИЯ", heading: "SYSTEM DIAGNOSTICS", sub: "Запуск локального модуля проверки состояния системы (симуляция)" },
+        { at: 1200, type: "progress", pct: 4, task: "Инициализация диагностических счётчиков...", level: "info", msg: "Инициализирован симулятор диагностики Windows (изолированный режим)." },
+        { at: 4500, type: "progress", pct: 8, task: "Загрузка правил проверки компонентов...", level: "info", msg: "Загружен локальный набор тестовых сценариев. Внешние запросы отключены." },
+
+        { at: 8000, type: "phase", pill: "ЭТАП 2 / 8 • ДИАГНОСТИКА", heading: "SYSTEM DIAGNOSTICS", sub: "Выполняется плановая проверка ключевых подсистем" },
+        { at: 8500, type: "check", id: "sysfiles", state: "running", status: "ПРОВЕРКА", pct: 13, task: "Проверка системных файлов...", level: "info", msg: "Сканирование каталога системных библиотек (имитация)..." },
+        { at: 13000, type: "check", id: "sysfiles", state: "done", status: "ОК", pct: 18, task: "Системные файлы проверены", level: "info", msg: "Базовый набор системных файлов прошёл первичную проверку." },
+        { at: 13500, type: "check", id: "memory", state: "running", status: "ТЕСТ ОЗУ", pct: 23, task: "Проверка оперативной памяти...", level: "info", msg: "Тестирование адресных сегментов оперативной памяти..." },
+        { at: 18000, type: "check", id: "memory", state: "done", status: "ОК", pct: 28, task: "Оперативная память проверена", level: "info", msg: "Сегменты ОЗУ проверены без аппаратных сбоев." },
+        { at: 18500, type: "check", id: "processes", state: "running", status: "ПРОЦЕССЫ", pct: 33, task: "Проверка системных процессов...", level: "info", msg: "Анализ таблицы активных фоновых процессов..." },
+        { at: 23000, type: "check", id: "processes", state: "done", status: "ОК", pct: 37, task: "Системные процессы проверены", level: "info", msg: "Стандартные системные службы отвечают в штатном режиме." },
+        { at: 23500, type: "check", id: "integrity", state: "running", status: "ЦЕЛОСТНОСТЬ", pct: 41, task: "Проверка целостности Windows...", level: "info", msg: "Сверка контрольных сумм компонентов оболочки..." },
+        { at: 27500, type: "check", id: "integrity", state: "done", status: "ОК", pct: 45, task: "Целостность Windows проверена", level: "info", msg: "Контрольные суммы базовых компонентов зафиксированы." },
+        { at: 28000, type: "check", id: "services", state: "running", status: "СЛУЖБЫ", pct: 49, task: "Проверка системных служб...", level: "info", msg: "Опрос состояния системных служб и очередей..." },
+        { at: 32000, type: "check", id: "services", state: "done", status: "ОК", pct: 52, task: "Системные службы проверены", level: "info", msg: "Проверка системных служб завершена." },
+        { at: 32500, type: "check", id: "bootloader", state: "running", status: "ЗАГРУЗЧИК", pct: 55, task: "Проверка безопасности загрузчика...", level: "info", msg: "Проверка параметров конфигурации загрузчика..." },
+        { at: 35500, type: "check", id: "bootloader", state: "done", status: "ОК", pct: 58, task: "Безопасность загрузчика проверена", level: "info", msg: "Конфигурация загрузчика проверена." },
+
+        { at: 36500, type: "phase", pill: "ЭТАП 3 / 8 • ТРЕВОГА", heading: "SYSTEM DIAGNOSTICS — WARNING", sub: "Зафиксированы аномальные сигнатуры во время проверки", bodyClass: "alert-elevated", sound: "warn" },
+        { at: 38000, type: "alert", level: "elevated", text: "Unauthorized process detected.", threats: 1, pct: 61, task: "Обнаружен посторонний процесс...", logLevel: "warn", msg: "Unauthorized process detected.", sound: "warn" },
+        { at: 42000, type: "check", id: "processes", state: "warn", status: "АНОМАЛИЯ", pct: 64, task: "Анализ подозрительной активности...", logLevel: "warn", msg: "Multiple suspicious activities detected.", sound: "warn" },
+        { at: 46500, type: "alert", level: "elevated", text: "System integrity compromised.", threats: 2, pct: 67, task: "Нарушение целостности компонентов...", logLevel: "warn", msg: "System integrity compromised.", sound: "warn" },
+        { at: 51500, type: "check", id: "integrity", state: "fail", status: "КРИТИЧНО", bodyClass: "alert-critical", pct: 70, task: "Сбой подсистемы безопасности...", logLevel: "crit", msg: "Security subsystem failure.", sound: "crit" },
+        { at: 55500, type: "alert", level: "critical", text: "Critical threat detected.", threats: 3, pct: 72, task: "Зафиксирована критическая угроза...", logLevel: "crit", msg: "Critical threat detected.", sound: "crit" },
+
+        { at: 58500, type: "phase", pill: "ЭТАП 4 / 8 • СКАНИРОВАНИЕ", heading: "ANTIVIRUS SCAN — ACTIVE", sub: "Глубокое сканирование виртуальных областей памяти и модулей", bodyClass: "alert-critical" },
+        { at: 61000, type: "progress", pct: 75, task: "Сканирование [SimDisk:\\System32\\drivers]...", logLevel: "warn", msg: "Сканирование драйверных модулей: найдено подозрительное отклонение." },
+        { at: 66000, type: "progress", pct: 78, task: "Сканирование [SimMem:\\HeapSegment_0x4F]...", logLevel: "crit", msg: "Multiple suspicious activities detected в сегменте памяти.", threats: 4, sound: "crit" },
+        { at: 71500, type: "progress", pct: 81, task: "Проверка резидентных обработчиков...", logLevel: "crit", msg: "Unauthorized process detected: активен сторонний обработчик." },
+        { at: 77000, type: "progress", pct: 83, task: "Сканирование завершено с предупреждениями", logLevel: "crit", msg: "Critical threat detected: обнаружены критические сигнатуры." },
+
+        { at: 82500, type: "phase", pill: "ЭТАП 5 / 8 • УСТРАНЕНИЕ", heading: "REMEDIATION ENGINE", sub: "Попытка изоляции и нейтрализации обнаруженных угроз", bodyClass: "alert-critical" },
+        { at: 84500, type: "progress", pct: 85, task: "Попытка поместить угрозы в карантин...", logLevel: "warn", msg: "Запущена процедура изоляции объектов (симуляция)...", threats: 5 },
+        { at: 90000, type: "check", id: "services", state: "fail", status: "ОШИБКА", pct: 87, task: "Сбой при очистке системных служб...", logLevel: "crit", msg: "Security subsystem failure при попытке остановить подозрительную службу.", sound: "crit" },
+        { at: 96500, type: "alert", level: "critical", text: "System integrity compromised. Устранение не завершено.", threats: 5, pct: 89, task: "Повторная попытка нейтрализации...", logLevel: "crit", msg: "Не удалось полностью нейтрализовать угрозу: процесс перехватывает дескриптор.", sound: "crit" },
+        { at: 103000, type: "check", id: "bootloader", state: "fail", status: "СБОЙ", pct: 91, task: "Критическое состояние подсистем...", logLevel: "crit", msg: "Critical threat detected: защищённые модули сообщают об ошибке.", sound: "crit" },
+
+        { at: 108500, type: "scene", scene: "sceneChaos", pill: "ЭТАП 6 / 8 • ПОТЕРЯ КОНТРОЛЯ", bodyClass: "alert-critical", sound: "crit" },
+        { at: 111000, type: "chaosThreat", idx: 0, meter: 48, recovery: "Попытка восстановления [1/3]: блокировка не удалась — процесс перезапущен.", msg: "[WARN] Обнаружен процесс svchost_x99.exe (симуляция)." },
+        { at: 116500, type: "chaosThreat", idx: 1, meter: 62, recovery: "Попытка восстановления [2/3]: ошибка доступа к модулю изоляции.", msg: "[CRIT] Unauthorized process detected: winlog_shadow.dll.", sound: "crit" },
+        { at: 122000, type: "chaosThreat", idx: 2, meter: 76, recovery: "Попытка восстановления [2/3]: сбой синхронизации служб.", msg: "[CRIT] Multiple suspicious activities detected: spoolsv_sync.bin.", sound: "warn" },
+        { at: 127500, type: "chaosThreat", idx: 3, meter: 88, recovery: "Попытка восстановления [3/3]: откат состояния отклонён.", msg: "[CRIT] System integrity compromised: lsass_helper64.exe.", sound: "crit" },
+        { at: 131500, type: "chaosThreat", idx: 4, meter: 97, recovery: "КРИТИЧЕСКОЕ СОСТОЯНИЕ: восстановление невозможно, нестабильность ядра симуляции.", msg: "[CRIT] Security subsystem failure: netbt_phantom.sys.", sound: "crit" },
+
+        { at: 134500, type: "scene", scene: "sceneBsod", pill: "ЭТАП 7 / 8 • BSOD", bodyClass: "bsod-active", sound: "bsod", bsodPct: 0 },
+        { at: 137500, type: "bsodPct", pct: 18 },
+        { at: 140500, type: "bsodPct", pct: 37 },
+        { at: 143500, type: "bsodPct", pct: 59 },
+        { at: 146500, type: "bsodPct", pct: 82 },
+        { at: 149500, type: "bsodPct", pct: 100 },
+
+        { at: 152500, type: "scene", scene: "sceneReveal", pill: "ЭТАП 8 / 8 • РАЗВЯЗКА", bodyClass: "", sound: "resolve" }
+      ];
+
+      function pad2(n) {
+        return n < 10 ? "0" + n : String(n);
+      }
+
+      function maximizeFullscreen() {
+        try {
+          if (window.screen) {
+            window.moveTo(0, 0);
+            window.resizeTo(window.screen.availWidth || window.screen.width, window.screen.availHeight || window.screen.height);
+          }
+        } catch (e) {}
+      }
+
+      function ensureAudioContext() {
+        if (!soundEnabled) return null;
+        try {
+          if (!audioCtx) {
+            var AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextClass) return null;
+            audioCtx = new AudioContextClass();
+            masterGain = audioCtx.createGain();
+            masterGain.gain.value = 0.08;
+            masterGain.connect(audioCtx.destination);
+          }
+          if (audioCtx.state === "suspended" && typeof audioCtx.resume === "function") {
+            audioCtx.resume();
+          }
+          return audioCtx;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function playTone(freq, duration, waveType, delaySec) {
+        if (!soundEnabled) return;
+        try {
+          var ctx = ensureAudioContext();
+          if (!ctx || !masterGain) return;
+
+          var startTime = ctx.currentTime + (delaySec || 0);
+          var osc = ctx.createOscillator();
+          var gain = ctx.createGain();
+
+          osc.type = waveType || "sine";
+          osc.frequency.setValueAtTime(freq, startTime);
+
+          gain.gain.setValueAtTime(0.01, startTime);
+          gain.gain.linearRampToValueAtTime(0.4, startTime + 0.015);
+          gain.gain.linearRampToValueAtTime(0.0001, startTime + duration);
+
+          osc.connect(gain);
+          gain.connect(masterGain);
+
+          osc.start(startTime);
+          osc.stop(startTime + duration + 0.02);
+        } catch (e) {}
+      }
+
+      function playSoundCue(cue) {
+        if (!soundEnabled) return;
+        if (cue === "tick") {
+          playTone(680, 0.045, "triangle", 0);
+        } else if (cue === "warn") {
+          playTone(520, 0.14, "sawtooth", 0);
+          playTone(440, 0.16, "sawtooth", 0.15);
+        } else if (cue === "crit") {
+          playTone(310, 0.18, "sawtooth", 0);
+          playTone(220, 0.24, "square", 0.16);
+        } else if (cue === "bsod") {
+          playTone(190, 0.28, "sawtooth", 0);
+          playTone(110, 0.35, "sine", 0.12);
+        } else if (cue === "resolve") {
+          playTone(523.25, 0.12, "sine", 0);
+          playTone(659.25, 0.14, "sine", 0.12);
+          playTone(783.99, 0.22, "sine", 0.24);
+        }
+      }
+
+      window.toggleSound = function () {
+        soundEnabled = !soundEnabled;
+        var btn = document.getElementById("soundToggleBtn");
+        if (btn) {
+          btn.textContent = soundEnabled ? "Звук: ВКЛ" : "Звук: ВЫКЛ";
+        }
+        if (soundEnabled) {
+          ensureAudioContext();
+          playSoundCue("tick");
+        }
+      };
+
+      function clearAllTimers() {
+        for (var i = 0; i < timers.length; i++) {
+          clearTimeout(timers[i]);
+        }
+        timers = [];
+      }
+
+      function schedule(fn, delay) {
+        var id = setTimeout(fn, delay);
+        timers.push(id);
+      }
+
+      function formatClock(ms) {
+        var totalSec = Math.max(0, Math.floor(ms / 1000));
+        var hrs = Math.floor(totalSec / 3600);
+        var mins = Math.floor((totalSec % 3600) / 60);
+        var secs = totalSec % 60;
+        return pad2(hrs) + ":" + pad2(mins) + ":" + pad2(secs);
+      }
+
+      function appendLog(containerId, message, level) {
+        var box = document.getElementById(containerId);
+        if (!box) return;
+        var now = new Date();
+        var ts = pad2(now.getHours()) + ":" + pad2(now.getMinutes()) + ":" + pad2(now.getSeconds());
+
+        var row = document.createElement("div");
+        row.className = "log-row";
+
+        var tsSpan = document.createElement("span");
+        tsSpan.className = "log-ts";
+        tsSpan.textContent = "[" + ts + "]";
+
+        var msgSpan = document.createElement("span");
+        msgSpan.className = "log-msg " + (level || "info");
+        msgSpan.textContent = message;
+
+        row.appendChild(tsSpan);
+        row.appendChild(msgSpan);
+        box.appendChild(row);
+        box.scrollTop = box.scrollHeight;
+      }
+
+      function renderCheckList() {
+        var ul = document.getElementById("checksList");
+        if (!ul) return;
+        ul.innerHTML = "";
+        for (var i = 0; i < CHECK_ITEMS.length; i++) {
+          var item = CHECK_ITEMS[i];
+          var li = document.createElement("li");
+          li.className = "check-item";
+          li.id = "check_" + item.id;
+
+          var labelSpan = document.createElement("span");
+          labelSpan.textContent = item.label;
+
+          var statusSpan = document.createElement("span");
+          statusSpan.className = "check-status";
+          statusSpan.id = "check_status_" + item.id;
+          statusSpan.textContent = "ОЖИДАНИЕ";
+
+          li.appendChild(labelSpan);
+          li.appendChild(statusSpan);
+          ul.appendChild(li);
+        }
+      }
+
+      function setCheckState(id, stateClass, statusText) {
+        var li = document.getElementById("check_" + id);
+        var st = document.getElementById("check_status_" + id);
+        if (li) {
+          li.className = "check-item " + (stateClass || "");
+        }
+        if (st && statusText) {
+          st.textContent = statusText;
+        }
+      }
+
+      function setProgress(pct, taskText) {
+        var clamped = Math.max(0, Math.min(100, pct));
+        var fill = document.getElementById("progressFill");
+        var pctEl = document.getElementById("progressPercent");
+        var taskEl = document.getElementById("currentTaskLabel");
+        if (fill) fill.style.width = clamped + "%";
+        if (pctEl) pctEl.textContent = clamped + "%";
+        if (taskEl && taskText) taskEl.textContent = taskText;
+      }
+
+      function setAlertBanner(level, text, threatsCount) {
+        var banner = document.getElementById("alertBanner");
+        var bannerText = document.getElementById("alertBannerText");
+        var counter = document.getElementById("threatCounter");
+
+        if (banner) {
+          banner.className = "alert-banner-strip" + (level ? " " + level : "");
+        }
+        if (bannerText && text) {
+          bannerText.textContent = text;
+        }
+        if (counter && typeof threatsCount === "number") {
+          counter.textContent = "УГРОЗ: " + threatsCount;
+        }
+      }
+
+      function applyBodyMode(modeClass) {
+        document.body.className = modeClass || "";
+      }
+
+      function switchScene(sceneId) {
+        var scenes = document.querySelectorAll(".scene");
+        for (var i = 0; i < scenes.length; i++) {
+          var s = scenes[i];
+          if (s.id === sceneId) {
+            s.className = (s.id === "sceneBsod") ? "scene active" : (s.id === "sceneChaos" ? "scene active" : "scene active");
+            s.style.display = "flex";
+          } else {
+            s.className = "scene";
+            s.style.display = "none";
+          }
+        }
+      }
+
+      function addChaosThreatRow(idx) {
+        var item = FAKE_THREATS[idx];
+        if (!item) return;
+        var tbody = document.getElementById("threatTableBody");
+        var badge = document.getElementById("activeThreatsBadge");
+        if (!tbody) return;
+
+        var tr = document.createElement("tr");
+        var sevClass = item.sev === "CRIT" ? "sev-crit" : "sev-high";
+
+        var tdProc = document.createElement("td");
+        tdProc.textContent = item.proc;
+
+        var tdSig = document.createElement("td");
+        tdSig.textContent = item.sig;
+
+        var tdSev = document.createElement("td");
+        var sevSpan = document.createElement("span");
+        sevSpan.className = "sev-badge " + sevClass;
+        sevSpan.textContent = item.sev;
+        tdSev.appendChild(sevSpan);
+
+        var tdStatus = document.createElement("td");
+        tdStatus.textContent = item.status;
+
+        tr.appendChild(tdProc);
+        tr.appendChild(tdSig);
+        tr.appendChild(tdSev);
+        tr.appendChild(tdStatus);
+        tbody.appendChild(tr);
+
+        if (badge) {
+          badge.textContent = (idx + 1) + " активных";
+        }
+      }
+
+      function startClockTicker() {
+        var startTs = new Date().getTime();
+        function tick() {
+          if (!isRunning) return;
+          var clockEl = document.getElementById("sessionClock");
+          if (clockEl) {
+            clockEl.textContent = formatClock(new Date().getTime() - startTs);
+          }
+          schedule(tick, 1000);
+        }
+        tick();
+      }
+
+      function runSimulation() {
+        clearAllTimers();
+        isRunning = true;
+
+        applyBodyMode("");
+        switchScene("sceneDiag");
+        renderCheckList();
+        setProgress(0, "Подготовка диагностического модуля...");
+        setAlertBanner("", "Статус: штатная фоновая проверка компонентов.", 0);
+
+        var diagLog = document.getElementById("diagLog");
+        var chaosLog = document.getElementById("chaosLog");
+        var threatTableBody = document.getElementById("threatTableBody");
+        var threatMeterFill = document.getElementById("threatMeterFill");
+        var threatLevelPct = document.getElementById("threatLevelPct");
+        var recoveryStatus = document.getElementById("recoveryStatus");
+        var chaosShell = document.getElementById("chaosShell");
+        var bsodPercent = document.getElementById("bsodPercent");
+
+        if (diagLog) diagLog.innerHTML = "";
+        if (chaosLog) chaosLog.innerHTML = "";
+        if (threatTableBody) threatTableBody.innerHTML = "";
+        if (threatMeterFill) threatMeterFill.style.width = "35%";
+        if (threatLevelPct) threatLevelPct.textContent = "35%";
+        if (recoveryStatus) recoveryStatus.textContent = "Инициализация подсистемы восстановления...";
+        if (chaosShell) chaosShell.className = "chaos-shell jitter-active";
+        if (bsodPercent) bsodPercent.textContent = "0% завершено";
+
+        startClockTicker();
+
+        for (var i = 0; i < TIMELINE_EVENTS.length; i++) {
+          (function (ev) {
+            schedule(function () {
+              if (!isRunning) return;
+
+              var pill = document.getElementById("phasePill");
+              var heading = document.getElementById("diagHeading");
+              var sub = document.getElementById("diagSub");
+
+              if (ev.pill && pill) pill.textContent = ev.pill;
+              if (ev.heading && heading) heading.textContent = ev.heading;
+              if (ev.sub && sub) sub.textContent = ev.sub;
+              if (typeof ev.bodyClass === "string") applyBodyMode(ev.bodyClass);
+
+              if (ev.type === "check") {
+                setCheckState(ev.id, ev.state, ev.status);
+                playSoundCue("tick");
+              }
+
+              if (typeof ev.pct === "number" && ev.type !== "bsodPct") {
+                setProgress(ev.pct, ev.task);
+              }
+
+              if (ev.type === "alert") {
+                setAlertBanner(ev.level, ev.text, ev.threats);
+              }
+
+              if (typeof ev.threats === "number") {
+                var cnt = document.getElementById("threatCounter");
+                if (cnt) cnt.textContent = "УГРОЗ: " + ev.threats;
+              }
+
+              if (ev.msg) {
+                var targetLog = (ev.scene === "sceneChaos" || ev.type === "chaosThreat") ? "chaosLog" : "diagLog";
+                appendLog(targetLog, ev.msg, ev.logLevel || "info");
+              }
+
+              if (ev.type === "scene") {
+                switchScene(ev.scene);
+                if (ev.scene === "sceneBsod" && typeof ev.bsodPct === "number" && bsodPercent) {
+                  bsodPercent.textContent = ev.bsodPct + "% завершено";
+                }
+              }
+
+              if (ev.type === "chaosThreat") {
+                addChaosThreatRow(ev.idx);
+                if (threatMeterFill) threatMeterFill.style.width = ev.meter + "%";
+                if (threatLevelPct) threatLevelPct.textContent = ev.meter + "%";
+                if (recoveryStatus && ev.recovery) recoveryStatus.textContent = ev.recovery;
+              }
+
+              if (ev.type === "bsodPct" && bsodPercent) {
+                bsodPercent.textContent = ev.pct + "% завершено";
+                playSoundCue("tick");
+              }
+
+              if (ev.sound) {
+                playSoundCue(ev.sound);
+              }
+            }, ev.at);
+          })(TIMELINE_EVENTS[i]);
+        }
+      }
+
+      window.restartSimulation = function () {
+        maximizeFullscreen();
+        ensureAudioContext();
+        runSimulation();
+      };
+
+      window.exitSimulation = function () {
+        isRunning = false;
+        clearAllTimers();
+        try {
+          if (audioCtx && typeof audioCtx.close === "function") {
+            audioCtx.close();
+          }
+        } catch (e) {}
+        try {
+          window.close();
+        } catch (e) {
+          try { self.close(); } catch (e2) {}
+        }
+      };
+
+      document.onkeydown = function (event) {
+        var e = event || window.event;
+        var keyCode = e ? (e.keyCode || e.which) : 0;
+        if (keyCode === 27) {
+          window.exitSimulation();
+        }
+      };
+
+      window.onload = function () {
+        maximizeFullscreen();
+        runSimulation();
+      };
+    })();
+  </script>
+</body>
+</html>
